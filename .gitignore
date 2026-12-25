@@ -1,0 +1,6 @@
+*.key
+*.pem
+*.out
+*.test
+.fuzzlog-*.log
+.prwait-*.log
