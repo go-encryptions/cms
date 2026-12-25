@@ -158,11 +158,20 @@ func (r *reader) algorithm() (oid, params element) {
 
 // der encodes one element from the concatenation of parts.
 func der(tag byte, parts ...[]byte) []byte {
-	n := 0
+	return derOpen(tag, 0, parts...)
+}
+
+// derOpen is der for an element whose last tail bytes of contents the caller
+// writes itself: the header and the parts, sized for the whole. It lets a
+// large ciphertext be written once, where it ends up.
+func derOpen(tag byte, tail int, parts ...[]byte) []byte {
+	n, known := tail, 0
 	for _, p := range parts {
 		n += len(p)
+		known += len(p)
 	}
-	out := []byte{tag}
+	out := make([]byte, 1, 6+known) // six is the longest header below 4 GiB
+	out[0] = tag
 	if n < 0x80 {
 		out = append(out, byte(n))
 	} else {

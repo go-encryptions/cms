@@ -91,27 +91,27 @@ func Encrypt(content []byte, recipients []*x509.Certificate, o *Options) ([]byte
 
 	block, _ := info.block(cek) // the key has the cipher's length
 	pad := block.BlockSize() - len(content)%block.BlockSize()
-	padded := make([]byte, len(content)+pad)
-	copy(padded, content)
-	for i := len(content); i < len(padded); i++ {
+	n := len(content) + pad // of the ciphertext
+
+	// 128 is more than all the headers around the two large parts.
+	if total+n > MaxSize-128 {
+		return nil, fmt.Errorf("%w: the result would exceed %d bytes", ErrOptions, MaxSize)
+	}
+	// Everything before the ciphertext, built from the inside out: each
+	// element counts the n bytes still to come.
+	head := derOpen(tagContext0, n)
+	head = derOpen(tagSequence, n, oidDER(oidData), algID(info.oid, der(tagOctetString, iv)), head)
+	head = derOpen(tagSequence, n, []byte{tagInteger, 1, version}, der(tagSet, infos...), head)
+	head = derOpen(tagContext0C, n, head)
+	head = derOpen(tagSequence, n, oidDER(oidEnvelopedData), head)
+
+	out := make([]byte, len(head)+n)
+	padded := out[copy(out, head):]
+	for i := copy(padded, content); i < n; i++ {
 		padded[i] = byte(pad) // RFC 5652 §6.3
 	}
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(padded, padded)
-
-	// 128 is more than all the headers around the two large parts.
-	if total+len(padded) > MaxSize-128 {
-		return nil, fmt.Errorf("%w: the result would exceed %d bytes", ErrOptions, MaxSize)
-	}
-	ed := der(tagSequence,
-		[]byte{tagInteger, 1, version},
-		der(tagSet, infos...),
-		der(tagSequence,
-			oidDER(oidData),
-			algID(info.oid, der(tagOctetString, iv)),
-			der(tagContext0, padded),
-		),
-	)
-	return der(tagSequence, oidDER(oidEnvelopedData), der(tagContext0C, ed)), nil
+	return out, nil
 }
 
 // keyAlgorithm is the keyEncryptionAlgorithm, and the OAEP options when the

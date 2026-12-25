@@ -14,13 +14,13 @@ import (
 // OpenSSL's cms command is the judge. Where CMS_REQUIRE_OPENSSL is set its
 // absence fails the test instead of skipping it.
 type oracle struct {
-	t         *testing.T
+	t         testing.TB
 	dir       string
 	cert, key string
 	p         party
 }
 
-func newOracle(t *testing.T) *oracle {
+func newOracle(t testing.TB) *oracle {
 	t.Helper()
 	if _, err := exec.LookPath("openssl"); err != nil {
 		if os.Getenv("CMS_REQUIRE_OPENSSL") != "" {

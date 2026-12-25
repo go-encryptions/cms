@@ -55,6 +55,24 @@ The default key transport is PKCS#1 v1.5, the `rsaEncryption` transport of
 [RFC 3370](https://www.rfc-editor.org/rfc/rfc3370) §4.2.1; choose
 `KeyTransport: cms.OAEP` when both ends are yours.
 
+## Performance
+
+One core of an AMD EPYC 7702, Go 1.27.5, OpenSSL 3.5.10, AES-256-CBC and
+RSA-2048 with PKCS#1 v1.5 (`go test -bench .`):
+
+| operation | this module | `openssl cms` command |
+|---|---|---|
+| encrypt 24 B | 42 µs | 4.2 ms |
+| decrypt 24 B | 1.22 ms | 5.5 ms |
+| encrypt 16 MiB | 28 ms | 96 ms |
+| decrypt 16 MiB | 21 ms | 64 ms |
+
+The command pays for a process (2.3 ms for `openssl version`) and streams its
+input, so the table does not say the primitives are faster. They are not:
+measured with `openssl speed`, the OpenSSL library decrypts AES-CBC several
+times faster than the Go standard library used here, and its RSA is about
+twice as fast.
+
 ## Tests
 
 OpenSSL's `cms` command is the judge in both directions: it decrypts what this
