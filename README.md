@@ -25,13 +25,16 @@ content, err = cms.Decrypt(der, recipient, key, nil) // key: *rsa.PrivateKey or 
 | AES-128/192/256-CBC ([RFC 3565](https://www.rfc-editor.org/rfc/rfc3565)) | yes (AES-256 by default) | yes |
 | Triple DES CBC, RC4 | no | only with `DecryptOptions.Legacy` |
 | RSA PKCS#1 v1.5 key transport ([RFC 8017](https://www.rfc-editor.org/rfc/rfc8017)) | yes (default) | yes |
-| RSAES-OAEP, SHA-1/256/384/512 | yes | yes, any MGF1 hash and label |
+| RSAES-OAEP, SHA-1/256/384/512 | yes | yes: MGF1 with any of those four hashes, any label |
 | Recipient by issuer and serial number, or subject key identifier | both | both |
 
-PDF files may also carry RC2 or single DES content (ISO 32000-1 §7.6.4.3):
-those are refused, as are KeyAgree, KEK and password recipients, and BER
-input (indefinite lengths, constructed content, as written by
-`openssl cms -stream`).
+ISO 32000-1 §7.6.4.3 also allows RC2 (up to 128 bits) and single DES for the
+`Recipients` objects of a PDF. Both are refused, even with `Legacy`, so a PDF
+whose writer chose one of them cannot be opened with this module. Also refused:
+KeyAgree, KEK and password recipients (they are passed over), detached
+content (no `encryptedContent`), and BER input (indefinite lengths,
+constructed content, as written by `openssl cms -stream`). When several
+recipients match the certificate, only the first is tried.
 
 ## Security
 
@@ -40,15 +43,17 @@ input (indefinite lengths, constructed content, as written by
   `Decrypt` as proof of origin or integrity.
 - CBC padding errors are observable by the caller. Do not expose `Decrypt` to
   an attacker who can submit chosen messages and observe the outcome.
-- For PKCS#1 v1.5, a bad encrypted key is replaced by a random one
-  (implicit rejection) and is not reported separately from bad content. An
-  RC4 message carries no key length: it is taken to be 16 bytes unless
+- For PKCS#1 v1.5, a bad encrypted key is replaced by a random one and is not
+  reported separately from bad content. The random key differs on each call,
+  so this does not protect a service that lets an attacker replay messages.
+  An RC4 message carries no key length: it is taken to be 16 bytes unless
   `DecryptOptions.RC4KeyLen` says otherwise.
 - Input is bounded (`MaxSize`, `MaxRecipients`), parsed without recursion,
   and fuzzed.
 
-The default key transport is PKCS#1 v1.5 because that is what PDF readers
-accept; choose `KeyTransport: cms.OAEP` when both ends are yours.
+The default key transport is PKCS#1 v1.5, the `rsaEncryption` transport of
+[RFC 3370](https://www.rfc-editor.org/rfc/rfc3370) §4.2.1; choose
+`KeyTransport: cms.OAEP` when both ends are yours.
 
 ## Tests
 

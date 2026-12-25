@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rc4"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -374,6 +375,8 @@ func TestDecryptRefusals(t *testing.T) {
 	run("rc4 length 4", cipherIs(oidRC4, nil), p.key, &DecryptOptions{Legacy: true, RC4KeyLen: 4}, ErrOptions)
 	run("rc4 length 33", cipherIs(oidRC4, nil), p.key, &DecryptOptions{Legacy: true, RC4KeyLen: 33}, ErrOptions)
 	run("key refuses", b, decrypter{err: io.EOF}, nil, ErrDecrypt)
+	// RC4 has no padding to fail on: only the error itself can refuse this.
+	run("key refuses with bytes", cipherIs(oidRC4, nil), decrypter{out: make([]byte, 16), err: io.EOF}, legacy, ErrDecrypt)
 	run("short cek", b, decrypter{out: make([]byte, 15)}, nil, ErrDecrypt)
 	run("rc4 short cek", cipherIs(oidRC4, nil), decrypter{out: make([]byte, 4)}, legacy, ErrDecrypt)
 	run("rc4 long cek", cipherIs(oidRC4, nil), decrypter{out: make([]byte, 33)}, legacy, ErrDecrypt)
@@ -385,20 +388,70 @@ func TestDecryptRefusals(t *testing.T) {
 	}), p.key, nil, ErrSyntax)
 }
 
+// recorder keeps the options Decrypt hands to the private key.
+type recorder struct {
+	decrypter
+	opts *crypto.DecrypterOpts
+}
+
+func (r recorder) Decrypt(_ io.Reader, _ []byte, o crypto.DecrypterOpts) ([]byte, error) {
+	*r.opts = o
+	return r.out, r.err
+}
+
 // TestImplicitRejection: a damaged PKCS#1 v1.5 key is not told apart from a
 // damaged content.
 func TestImplicitRejection(t *testing.T) {
 	p := newParty(t, 0)
 	m := base(t, p)
+
+	// The private key is asked for a key of the content cipher's length.
+	for _, c := range []struct {
+		cipher []byte
+		o      *DecryptOptions
+		want   int
+	}{
+		{m.cipher, nil, 16},
+		{algID(oidRC4, nil), &DecryptOptions{Legacy: true}, 16},
+		{algID(oidRC4, nil), &DecryptOptions{Legacy: true, RC4KeyLen: 5}, 5},
+	} {
+		m := m
+		m.cipher = c.cipher
+		var got crypto.DecrypterOpts
+		Decrypt(m.bytes(), p.cert, recorder{decrypter{err: io.EOF}, &got}, c.o)
+		if o, ok := got.(*rsa.PKCS1v15DecryptOptions); !ok || o.SessionKeyLen != c.want {
+			t.Errorf("options %#v, want SessionKeyLen %d", got, c.want)
+		}
+	}
+
+	// With a real key, damage gives no error of its own. RC4 has no padding,
+	// so any error here would be the key transport's.
 	bad := v15(t, p, make([]byte, 16))
 	bad[len(bad)-1] ^= 1
 	m.recipients = [][]byte{ktri(p.cert, rsaAlg(), bad)}
-	for range 4 {
-		// One ciphertext block under a random key pads correctly about once
-		// in 256 tries; otherwise the answer is ErrDecrypt.
-		if _, err := Decrypt(m.bytes(), p.cert, p.key, nil); err != nil && err != ErrDecrypt {
-			t.Fatal(err)
-		}
+	m.cipher = algID(oidRC4, nil)
+	if _, err := Decrypt(m.bytes(), p.cert, p.key, &DecryptOptions{Legacy: true}); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestShortRC4Key: a 40-bit RC4 key is read when its length is given.
+func TestShortRC4Key(t *testing.T) {
+	p := newParty(t, 0)
+	key, want := []byte{1, 2, 3, 4, 5}, []byte("forty bits")
+	s, err := rc4.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := make([]byte, len(want))
+	s.XORKeyStream(sealed, want)
+	m := base(t, p)
+	m.recipients = [][]byte{ktri(p.cert, rsaAlg(), v15(t, p, key))}
+	m.cipher = algID(oidRC4, nil)
+	m.content = der(tagContext0, sealed)
+	got, err := Decrypt(m.bytes(), p.cert, p.key, &DecryptOptions{Legacy: true, RC4KeyLen: len(key)})
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("%q, %v", got, err)
 	}
 }
 

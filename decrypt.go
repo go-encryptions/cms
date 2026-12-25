@@ -271,9 +271,12 @@ func (r *recipient) unwrap(key crypto.Decrypter, keyLen int) ([]byte, error) {
 	var opts crypto.DecrypterOpts
 	switch {
 	case bytes.Equal(r.algorithm, oidDER(oidRSAEncryption)):
-		// SessionKeyLen selects implicit rejection: a bad padding gives a
-		// random key of this length instead of an error, which denies
-		// Bleichenbacher's attack its oracle (RFC 8017 §7.2).
+		// SessionKeyLen makes a bad padding yield a random key of this
+		// length instead of an error. That keeps the two kinds of damage
+		// in one error, but does not make Decrypt safe to expose: the key
+		// is drawn afresh on each call, so replaying a message can still
+		// tell a damaged padding from a good one (RFC 8017 §7.2 warns of
+		// Bleichenbacher's attack).
 		opts = &rsa.PKCS1v15DecryptOptions{SessionKeyLen: keyLen}
 	case bytes.Equal(r.algorithm, oidDER(oidRSAESOAEP)):
 		o, err := parseOAEP(r.params)
