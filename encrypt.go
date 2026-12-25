@@ -93,10 +93,6 @@ func Encrypt(content []byte, recipients []*x509.Certificate, o *Options) ([]byte
 	pad := block.BlockSize() - len(content)%block.BlockSize()
 	n := len(content) + pad // of the ciphertext
 
-	// 128 is more than all the headers around the two large parts.
-	if total+n > MaxSize-128 {
-		return nil, fmt.Errorf("%w: the result would exceed %d bytes", ErrOptions, MaxSize)
-	}
 	// Everything before the ciphertext, built from the inside out: each
 	// element counts the n bytes still to come.
 	head := derOpen(tagContext0, n)
@@ -107,6 +103,10 @@ func Encrypt(content []byte, recipients []*x509.Certificate, o *Options) ([]byte
 
 	out := make([]byte, len(head)+n)
 	padded := out[copy(out, head):]
+	// 128 is more than all the headers around the two large parts.
+	if total+len(padded) > MaxSize-128 {
+		return nil, fmt.Errorf("%w: the result would exceed %d bytes", ErrOptions, MaxSize)
+	}
 	for i := copy(padded, content); i < n; i++ {
 		padded[i] = byte(pad) // RFC 5652 §6.3
 	}
