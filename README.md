@@ -67,8 +67,8 @@ RSA-2048 with PKCS#1 v1.5 (`go test -bench .`):
 | encrypt 16 MiB | 28 ms | 96 ms |
 | decrypt 16 MiB | 21 ms | 64 ms |
 
-The command pays for a process (2.3 ms for `openssl version`) and streams its
-input, so the table does not say the primitives are faster. They are not:
+The command pays for a process (2.3 ms for `openssl version`) and reads its
+input through a pipe, so the table does not say the primitives are faster. They are not:
 measured with `openssl speed`, the OpenSSL library decrypts AES-CBC several
 times faster than the Go standard library used here, and its RSA is about
 twice as fast.
