@@ -455,6 +455,60 @@ func TestShortRC4Key(t *testing.T) {
 	}
 }
 
+// TestParseRefusesWellFormedExcess: each input is valid but for the one thing
+// named, so only the check for that thing can refuse it.
+func TestParseRefusesWellFormedExcess(t *testing.T) {
+	m := base(t, newParty(t, 0))
+	ed := der(tagSequence, m.version, der(tagSet, m.recipients...),
+		der(tagSequence, m.ctype, m.cipher, m.content))
+	if _, err := Parse(wrap(ed)); err != nil {
+		t.Fatal(err)
+	}
+	big := m
+	big.content = der(tagContext0, make([]byte, MaxSize))
+	for name, in := range map[string][]byte{
+		"over MaxSize": big.bytes(),
+		"element after the content of ContentInfo": der(tagSequence,
+			oidDER(oidEnvelopedData), der(tagContext0C, ed), derNull),
+		"element after EnvelopedData": der(tagSequence,
+			oidDER(oidEnvelopedData), der(tagContext0C, ed, derNull)),
+	} {
+		if _, err := Parse(in); !errors.Is(err, ErrSyntax) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestReader: what the reader refuses on its own, before any field is read.
+func TestReader(t *testing.T) {
+	long := append([]byte{tagOctetString, 0x82, 0, 0x80}, make([]byte, 0x80)...)
+	for name, in := range map[string][]byte{
+		"leading zero in the length":  long,
+		"long form of a short length": {tagOctetString, 0x81, 1, 0},
+	} {
+		r := &reader{rest: in}
+		if e := r.next(); r.err == nil || e.full != nil {
+			t.Errorf("%s: read", name)
+		}
+	}
+	// After an error nothing more is read.
+	r := &reader{rest: derNull, err: ErrSyntax}
+	if e := r.read(tagNull); e.full != nil {
+		t.Error("read after an error")
+	}
+}
+
+// TestContentTooLarge: refused before any work, so the random source, which
+// fails here, is never reached.
+func TestContentTooLarge(t *testing.T) {
+	p := newParty(t, 0)
+	defer func(r io.Reader) { randReader = r }(randReader)
+	randReader = failReader{}
+	if _, err := Encrypt(make([]byte, MaxSize+1), []*x509.Certificate{p.cert}, nil); !errors.Is(err, ErrOptions) {
+		t.Error(err)
+	}
+}
+
 func TestUnpad(t *testing.T) {
 	for _, bad := range [][]byte{{1, 0}, {1, 9}, {3, 2}} {
 		if _, err := unpad(bad, 8); err != ErrDecrypt {
