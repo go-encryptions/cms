@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -105,6 +106,12 @@ func TestWeDecryptOpenSSL(t *testing.T) {
 		"rc4":        {flags: []string{"-rc4", "-provider", "default", "-provider", "legacy"}, want: RC4},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// The OpenSSL of the Windows runner ships without legacy.dll.
+			// Elsewhere a missing legacy provider still fails the test.
+			if c.want == RC4 && runtime.GOOS == "windows" &&
+				exec.Command("openssl", "list", "-providers", "-provider", "legacy").Run() != nil {
+				t.Skip("this openssl cannot load its legacy provider")
+			}
 			o := &oracle{t: t, dir: o.dir, cert: o.cert, key: o.key, p: o.p}
 			args := append([]string{"cms", "-encrypt", "-binary", "-outform", "DER",
 				"-in", o.file("in", oracleContent)}, c.flags...)
